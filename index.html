@@ -315,7 +315,7 @@
                             <span id="error-text" style="font-size:13px; font-weight:bold; color:#fff;">--</span>
                         </div>
                     </div>
-                    <button class="btn-action" style="background:#dc2626; color:#fff; font-weight:bold; padding:8px 16px; font-size:12px; border:none; letter-spacing:1px;" onclick="resetSystemError()">RESET ↺</button>
+                    <button id="btn-error-reset" class="btn-action" style="background:#dc2626; color:#fff; font-weight:bold; padding:8px 16px; font-size:12px; border:none; letter-spacing:1px;" onclick="resetSystemError()">RESET ↺</button>
                 </div>
             </div>
             
@@ -367,6 +367,39 @@
                 <button id="btn-bezug" class="btn-bezug" onclick="togglePump()">BEZUG START</button>
                 <button id="btn-steam" class="btn-steam" onclick="toggleSteam()">DAMPF START</button>
             </div>
+        </div>
+
+        <!-- HEISSWASSER / TEEBEZUG (LANZE) -->
+        <div class="card">
+            <h2>HEISSWASSER // LANZE (30°C - 100°C)</h2>
+            <div class="grid" style="margin-bottom: 12px;">
+                <div class="val-group">
+                    <span class="val-label">IST-TEMPERATUR</span>
+                    <div class="val-text"><span id="v-hw-temp">--.-</span><span class="val-unit">°C</span></div>
+                </div>
+                <div class="val-group">
+                    <span class="val-label">VOLUMEN</span>
+                    <div class="val-text"><span id="v-hw-vol">0.0</span><span class="val-unit">ML</span></div>
+                </div>
+            </div>
+
+            <!-- Temperature Slider & Presets -->
+            <div style="margin-bottom: 12px;">
+                <div class="flex-row" style="justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <span class="val-label">ZIEL-TEMPERATUR:</span>
+                    <span id="lbl-hw-target-temp" style="font-size: 15px; font-weight: bold; color: var(--accent);">85 °C</span>
+                </div>
+                <input type="range" id="slider-hw-temp" min="30" max="100" step="1" value="85" style="width: 100%; margin-bottom: 8px; cursor: pointer;" oninput="updateHwTempDisplay(this.value)" onchange="setHotWaterTemp(this.value)">
+                <div class="flex-row" style="gap: 4px;">
+                    <button class="btn-action" style="flex:1; padding: 5px 4px; font-size: 10px;" onclick="selectHwPreset(40)">40°C Warm</button>
+                    <button class="btn-action" style="flex:1; padding: 5px 4px; font-size: 10px;" onclick="selectHwPreset(60)">60°C Grüntee</button>
+                    <button class="btn-action" style="flex:1; padding: 5px 4px; font-size: 10px;" onclick="selectHwPreset(85)">85°C Americano</button>
+                    <button class="btn-action" style="flex:1; padding: 5px 4px; font-size: 10px;" onclick="selectHwPreset(95)">95°C Kochend</button>
+                </div>
+            </div>
+
+            <!-- Start / Stop Button -->
+            <button id="btn-hotwater" class="btn-action" style="background:#0284c7; color:#fff; width: 100%; font-weight:bold; font-size:14px; padding:12px; letter-spacing:1px; border:none;" onclick="toggleHotWater()">HEISSWASSER START</button>
         </div>
 
         <!-- REALTIME CHARTS -->
@@ -776,11 +809,11 @@
 
                 if (d.e > 0) {
                     let errs = [];
-                    if (d.e & 1)  errs.push("E1: Dickfilm NTC Sensor fehlt/defekt (<=0°C)");
-                    if (d.e & 2)  errs.push("E2: Brühgruppen PT1000 Sensor fehlt/defekt (<=0°C)");
-                    if (d.e & 4)  errs.push("E4: E-FAST Notabschaltung / Hardware-Schutz aktiv");
-                    if (d.e & 8)  errs.push("E8: Übertemperatur Dickfilm (≥165°C Not-Aus)");
-                    if (d.e & 16) errs.push("E16: Wassertank leer (Schwimmer offen)");
+                    if (d.e & 1)  errs.push("E1: Dickfilm NTC fehlt/defekt (<=0°C) [Kabel prüfen]");
+                    if (d.e & 2)  errs.push("E2: Brühgruppen PT1000 fehlt/defekt (<=0°C) [Kabel prüfen]");
+                    if (d.e & 4)  errs.push("E4: E-FAST Notabschaltung aktiv [Mit RESET entriegeln]");
+                    if (d.e & 8)  errs.push("E8: Übertemperatur Dickfilm (≥165°C) [Abkühlen lassen]");
+                    if (d.e & 16) errs.push("E16: Wassertank leer (Schwimmer offen) [Wasser nachfüllen]");
                     if (errs.length === 0) errs.push("E" + d.e + ": Unbekannter Systemfehler Code " + d.e);
 
                     if (errBanner) errBanner.style.display = 'block';
@@ -892,6 +925,7 @@
                         time: totalTime,
                         pB: d.pB || 0,
                         f: d.f || 0,
+                        pW: d.pW || 0,
                         tP: d.tP || 0,
                         tF: d.tF || 0,
                         tH: d.tH || 0,
@@ -906,6 +940,23 @@
 
                 document.getElementById('v-vol').innerText = totalVolume.toFixed(1);
                 document.getElementById('v-time').innerText = totalTime.toFixed(1);
+            }
+
+            // Hot Water Dispensing Telemetry Update
+            if (d.hw !== undefined) {
+                hotWaterActive = (d.hw === 1);
+                updateHwButton();
+                if (d.hwT !== undefined && document.getElementById('slider-hw-temp') && document.activeElement !== document.getElementById('slider-hw-temp')) {
+                    document.getElementById('slider-hw-temp').value = Math.round(d.hwT);
+                    let lbl = document.getElementById('lbl-hw-target-temp');
+                    if (lbl) lbl.innerText = Math.round(d.hwT) + ' °C';
+                }
+                if (d.hwV !== undefined) {
+                    let hwVolEl = document.getElementById('v-hw-vol');
+                    if (hwVolEl) hwVolEl.innerText = d.hwV.toFixed(1);
+                }
+                let hwTempEl = document.getElementById('v-hw-temp');
+                if (hwTempEl && d.tH !== undefined) hwTempEl.innerText = d.tH.toFixed(1);
             }
 
             // Realtime Chart History Buffer
@@ -948,8 +999,18 @@
                 alert("Nicht verbunden! Bitte verbinde zuerst die Maschine.");
                 return;
             }
-            sendRawCmd('R');
-            console.log("[BLE -> STM32] System-Reset Befehl 'R' gesendet");
+            sendRawCmd('RESET');
+            console.log("[BLE -> STM32] System-Reset Befehl 'RESET' gesendet");
+
+            // Visuelles Feedback auf den Reset-Tasten
+            const btns = [document.getElementById('btn-reset'), document.getElementById('btn-error-reset')];
+            btns.forEach(b => {
+                if (b) {
+                    const origText = b.innerText;
+                    b.innerText = 'GESENDET ✓';
+                    setTimeout(() => { if (b) b.innerText = origText; }, 1200);
+                }
+            });
         }
 
         function togglePump() {
@@ -975,6 +1036,44 @@
             if (btnSteam) {
                 btnSteam.innerText = steamActive ? 'DAMPF STOP' : 'DAMPF START';
                 btnSteam.className = steamActive ? 'btn-steam active' : 'btn-steam';
+            }
+        }
+
+        let hotWaterActive = false;
+        let hotWaterTargetTemp = 85;
+
+        function updateHwTempDisplay(val) {
+            hotWaterTargetTemp = parseFloat(val);
+            let lbl = document.getElementById('lbl-hw-target-temp');
+            if (lbl) lbl.innerText = Math.round(hotWaterTargetTemp) + ' °C';
+        }
+
+        function setHotWaterTemp(val) {
+            updateHwTempDisplay(val);
+            sendRawCmd('HWt ' + Math.round(val));
+        }
+
+        function selectHwPreset(temp) {
+            let slider = document.getElementById('slider-hw-temp');
+            if (slider) slider.value = temp;
+            setHotWaterTemp(temp);
+        }
+
+        function toggleHotWater() {
+            hotWaterActive = !hotWaterActive;
+            sendRawCmd(hotWaterActive ? 'HW1' : 'HW0');
+            updateHwButton();
+        }
+
+        function updateHwButton() {
+            let btn = document.getElementById('btn-hotwater');
+            if (!btn) return;
+            if (hotWaterActive) {
+                btn.innerText = 'HEISSWASSER STOPP';
+                btn.style.background = '#dc2626';
+            } else {
+                btn.innerText = 'HEISSWASSER START';
+                btn.style.background = '#0284c7';
             }
         }
 
