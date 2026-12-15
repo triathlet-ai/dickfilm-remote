@@ -425,8 +425,8 @@
         <div class="card">
             <h2>STEUERUNG // PARAMETER</h2>
             <div class="flex-row" style="margin-bottom: 14px;">
-                <button id="btn-mode-p" class="btn-action active-mode" onclick="setMode(0)">MODUS: DRUCK</button>
-                <button id="btn-mode-f" class="btn-action" onclick="setMode(1)">MODUS: FLOW</button>
+                <button id="btn-mode-p" class="btn-action" onclick="setMode(0)">MODUS: DRUCK</button>
+                <button id="btn-mode-f" class="btn-action active-mode" onclick="setMode(1)">MODUS: FLOW</button>
             </div>
 
             <div class="control-group">
@@ -440,7 +440,7 @@
             <div class="control-group">
                 <div class="input-wrapper">
                     <span class="val-label" style="display:block; margin-bottom:4px;">ZIEL-DRUCK (BAR)</span>
-                    <input type="number" id="inp-druck" step="0.5" value="8.0">
+                    <input type="number" id="inp-druck" step="0.5" value="9.0">
                 </div>
                 <button class="btn-set" onclick="sendParamCmd('D', document.getElementById('inp-druck').value)">SET</button>
             </div>
@@ -448,7 +448,7 @@
             <div class="control-group">
                 <div class="input-wrapper">
                     <span class="val-label" style="display:block; margin-bottom:4px;">ZIEL-FLOW (ML/S)</span>
-                    <input type="number" id="inp-flow" step="0.1" value="1.8">
+                    <input type="number" id="inp-flow" step="0.1" value="1.7">
                 </div>
                 <button class="btn-set" onclick="sendParamCmd('F', document.getElementById('inp-flow').value)">SET</button>
             </div>
@@ -456,9 +456,9 @@
             <div class="control-group">
                 <div class="input-wrapper">
                     <span class="val-label" style="display:block; margin-bottom:4px;">PRE-INFUSION FLOW (ML/S)</span>
-                    <input type="number" id="inp-pif" step="0.1" value="2.0">
+                    <input type="number" id="inp-pif" step="0.1" value="2.5">
                 </div>
-                <button class="btn-set" onclick="sendRawCmd('piF ' + document.getElementById('inp-pif').value)">SET</button>
+                <button class="btn-set" onclick="sendRawCmd('PIf ' + document.getElementById('inp-pif').value)">SET</button>
             </div>
         </div>
 
@@ -505,7 +505,7 @@
                     </div>
                     <div class="val-group" style="padding: 4px;">
                         <span class="val-label">Max %</span>
-                        <input type="number" id="pid-brew-max" value="70.0" step="1.0" min="10" max="100" style="padding:4px; text-align:center;">
+                        <input type="number" id="pid-brew-max" value="90.0" step="1.0" min="10" max="100" style="padding:4px; text-align:center;">
                     </div>
                 </div>
                 <button class="btn-action" style="width: 100%; margin-bottom: 14px;" onclick="saveBrewPID()">SPEICHERN BRÜHGRUPPEN-PID</button>
@@ -551,7 +551,17 @@
                         <input type="number" id="tune-sPoff" value="250" step="10" min="0" max="3000" style="padding:6px; text-align:center; font-size:14px; font-weight:bold;">
                     </div>
                 </div>
-                <button class="btn-action" style="width: 100%;" onclick="saveSteamParams()">SPEICHERN DAMPF-PARAMETER</button>
+                <button class="btn-action" style="width: 100%; margin-bottom: 14px;" onclick="saveSteamParams()">SPEICHERN DAMPF-PARAMETER</button>
+
+                <span class="val-label" style="display:block; margin-bottom:6px;">STM32 FLASH-SPEICHER (SEKTOR 7 · AUTO-SAVE)</span>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; padding:6px 8px; border:1px solid var(--border); background:#0c0c0c; font-size:11px;">
+                    <span style="color:var(--text-dim);">STATUS:</span>
+                    <span id="flash-cfg-status" style="font-weight:bold; color:var(--text-dim);">WARTE AUF TELEMETRIE...</span>
+                </div>
+                <div class="flex-row" style="gap: 8px;">
+                    <button class="btn-action" style="flex:1; border-color:var(--accent); color:var(--accent);" onclick="saveAllToFlash()">SOFORT SPEICHERN</button>
+                    <button class="btn-action" style="flex:1; border-color:var(--danger); color:var(--danger);" onclick="factoryResetFlash()">WERKSEINSTELLUNGEN</button>
+                </div>
             </div>
         </div>
 
@@ -626,7 +636,7 @@
         let pumpActive = false;
         let flushActive = false;
         let piActive = true;
-        let currentMode = 0; // 0 = Pressure, 1 = Flow
+        let currentMode = 1; // 0 = Pressure, 1 = Flow
         let history = [];
         const maxPts = 150;
 
@@ -809,8 +819,8 @@
 
                 if (d.e > 0) {
                     let errs = [];
-                    if (d.e & 1)  errs.push("E1: Dickfilm NTC fehlt/defekt (<=0°C) [Kabel prüfen]");
-                    if (d.e & 2)  errs.push("E2: Brühgruppen PT1000 fehlt/defekt (<=0°C) [Kabel prüfen]");
+                    if (d.e & 1)  errs.push("E1: Dickfilm NTC / I2C-ADC Störung [Auto-Retry aktiv / RESET für Bus-Reset]");
+                    if (d.e & 2)  errs.push("E2: Brühgruppen PT1000 / SPI Störung [Auto-Retry aktiv / RESET für Bus-Reset]");
                     if (d.e & 4)  errs.push("E4: E-FAST Notabschaltung aktiv [Mit RESET entriegeln]");
                     if (d.e & 8)  errs.push("E8: Übertemperatur Dickfilm (≥165°C) [Abkühlen lassen]");
                     if (d.e & 16) errs.push("E16: Wassertank leer (Schwimmer offen) [Wasser nachfüllen]");
@@ -830,7 +840,10 @@
                         btnReset.style.backgroundColor = 'transparent';
                         btnReset.style.color = 'var(--danger)';
                     }
-                    if (isConnected) setConnState('online', 'SYS.ONLINE (BLE)');
+                    if (isConnected) {
+                        let wdgInfo = (d.wdgR && d.wdgR > 0) ? (' · WDG:' + d.wdgR) : '';
+                        setConnState('online', 'SYS.ONLINE (BLE' + wdgInfo + ')');
+                    }
                 }
             }
 
@@ -838,6 +851,29 @@
             if (d.cm !== undefined && d.cm !== currentMode) {
                 currentMode = d.cm;
                 updateModeButtons();
+            }
+
+            // Flash Settings Status (d.cfgD = dirty flag, d.cfgS = sequence counter)
+            if (d.cfgD !== undefined || d.cfgS !== undefined) {
+                const seq = (d.cfgS !== undefined) ? d.cfgS : 0;
+                const dirty = (d.cfgD !== undefined) ? d.cfgD : 0;
+                if (lastCfgSeq > 0 && seq === 0) {
+                    tuningInputsPopulated = false; // Refresh tuning fields after factory reset
+                }
+                lastCfgSeq = seq;
+                const lbl = document.getElementById('flash-cfg-status');
+                if (lbl) {
+                    if (dirty) {
+                        lbl.innerText = 'SPEICHERT IM IDLE... (v' + seq + ')';
+                        lbl.style.color = '#f59e0b';
+                    } else if (seq > 0) {
+                        lbl.innerText = 'GESPEICHERT IM FLASH (v' + seq + ')';
+                        lbl.style.color = '#10b981';
+                    } else {
+                        lbl.innerText = 'WERKSDEFAULTS AKTIV (v0)';
+                        lbl.style.color = 'var(--text-dim)';
+                    }
+                }
             }
 
             // Temperatures
@@ -1104,6 +1140,7 @@
         }
 
         let tuningInputsPopulated = false;
+        let lastCfgSeq = -1;
         function initTuningInputs(d) {
             if (tuningInputsPopulated) return;
             if (d.kHp !== undefined && document.getElementById('pid-p')) {
@@ -1116,7 +1153,7 @@
                 document.getElementById('pid-brew-p').value = d.kBp.toFixed(1);
                 document.getElementById('pid-brew-i').value = d.kBi.toFixed(1);
                 document.getElementById('pid-brew-d').value = d.kBd.toFixed(1);
-                document.getElementById('pid-brew-max').value = (d.bMp !== undefined) ? d.bMp.toFixed(0) : '70';
+                document.getElementById('pid-brew-max').value = (d.bMp !== undefined) ? d.bMp.toFixed(0) : '90';
             }
             if (d.kPp !== undefined && document.getElementById('pump-p-kp')) {
                 document.getElementById('pump-p-kp').value = d.kPp.toFixed(1);
@@ -1180,6 +1217,28 @@
             setTimeout(() => sendRawCmd('KSo ' + sPon), 80);
             setTimeout(() => sendRawCmd('KSf ' + sPoff), 120);
             alert(`Dampf-Parameter gesendet: Heizung ${sMinP}%, Puls ${sPp}%, An ${sPon}ms, Aus ${sPoff}ms`);
+        }
+
+        function saveAllToFlash() {
+            if (!isConnected) {
+                alert("Nicht verbunden! Bitte verbinde zuerst die Maschine.");
+                return;
+            }
+            sendRawCmd('SAVE');
+            console.log("[BLE -> STM32] Explizites Flash-Speichern 'SAVE' gesendet");
+        }
+
+        function factoryResetFlash() {
+            if (!isConnected) {
+                alert("Nicht verbunden! Bitte verbinde zuerst die Maschine.");
+                return;
+            }
+            if (!confirm("Wirklich alle gespeicherten Einstellungen im STM32-Flash löschen und Werkseinstellungen laden?")) {
+                return;
+            }
+            tuningInputsPopulated = false;
+            sendRawCmd('FACTORY');
+            console.log("[BLE -> STM32] Factory-Reset 'FACTORY' gesendet");
         }
 
         // =====================================================================
